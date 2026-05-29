@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:17
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: productsec
+      POSTGRES_USER: productsec
+      POSTGRES_PASSWORD: productsec_qualif_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U productsec -d productsec"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - productsec_pgdata:/var/lib/postgresql/data
+
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: qualif
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: productsec
+      DB_USER: productsec
+      DB_PASSWORD: productsec_qualif_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  productsec_pgdata:

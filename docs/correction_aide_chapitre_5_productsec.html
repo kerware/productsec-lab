@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Correction et aide - Chapitre 5 ProductSec Lab</title><style>
+:root{--bg:#f6f8fb;--paper:#fff;--ink:#172033;--muted:#58647a;--accent:#0f5e9c;--accent2:#0f766e;--warn:#9a3412;--danger:#991b1b;--ok:#166534;--codebg:#0f172a;--codefg:#e5e7eb;}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;line-height:1.65} main{max-width:1180px;margin:0 auto;padding:32px 24px 80px}.hero{background:linear-gradient(135deg,#123456,#0f766e);color:white;padding:36px;border-radius:22px;margin-bottom:28px}.hero h1{margin:0;font-size:2.2rem}.hero p{max-width:980px}.card{background:var(--paper);border:1px solid #e5e9f2;border-radius:18px;padding:24px;margin:22px 0;box-shadow:0 10px 28px rgba(15,23,42,.06)}h2{color:#11365c;margin-top:0;border-bottom:2px solid #e7edf6;padding-bottom:.35rem}h3{color:#0f5e9c}h4{color:#0f766e}table{border-collapse:collapse;width:100%;margin:1rem 0;background:white}th,td{border:1px solid #dbe3ef;padding:.7rem;vertical-align:top}th{background:#eef5ff;text-align:left}.tag{display:inline-block;padding:.15rem .5rem;border-radius:999px;background:#e0f2fe;color:#075985;font-weight:700;font-size:.85rem}.danger{background:#fee2e2;color:#991b1b}.warn{background:#ffedd5;color:#9a3412}.ok{background:#dcfce7;color:#166534}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}.step{border-left:5px solid var(--accent);padding-left:1rem}.todo{border-left:5px solid var(--warn);padding-left:1rem}.check{border-left:5px solid var(--ok);padding-left:1rem}pre{background:var(--codebg);color:var(--codefg);padding:1rem;border-radius:14px;overflow:auto;border:1px solid #334155;line-height:1.45}code{font-family:Consolas,Monaco,ui-monospace,monospace;background:#eef2f7;color:#0f172a;border-radius:6px;padding:.1rem .35rem}pre code{background:transparent;color:var(--codefg);padding:0}.small{color:var(--muted);font-size:.95rem}.kbd{font-family:Consolas,monospace;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:6px;padding:.05rem .35rem;background:#f8fafc}.mermaid{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:1rem;overflow:auto}.callout{background:#f0f9ff;border-left:5px solid #0284c7;padding:1rem;border-radius:10px}.warning{background:#fff7ed;border-left:5px solid #ea580c;padding:1rem;border-radius:10px}.success{background:#f0fdf4;border-left:5px solid #16a34a;padding:1rem;border-radius:10px}
+</style></head><body><main>
+<section class="hero">
+<h1>Correction et aide de mise en œuvre — Chapitre 5</h1>
+<p>Guide de convergence depuis le projet ProductSec Lab vulnérable vers une application sécurisée et contrôlée par pipeline DevSecOps.</p>
+</section>
+
+<section class="card">
+<h2>1. Démarche de correction</h2>
+<ol>
+<li><strong>Ne pas tout corriger en une fois.</strong> Créer une branche par famille de vulnérabilités.</li>
+<li><strong>Ajouter une preuve avant correction.</strong> Une faille non démontrée est difficile à valider.</li>
+<li><strong>Ajouter un test de non-régression.</strong> La correction doit devenir vérifiable.</li>
+<li><strong>Passer du rapport informatif au quality gate.</strong> Les scans sont d'abord pédagogiques, puis bloquants.</li>
+</ol>
+</section>
+
+<section class="card">
+<h2>2. Correction V01 — Secrets en clair</h2>
+<p>Créer <code>.env.example</code> :</p>
+<pre><code>POSTGRES_DB=productsec
+POSTGRES_USER=productsec
+POSTGRES_PASSWORD=change-me
+APP_ADMIN_PASSWORD=change-me
+APP_CORS_ALLOWED_ORIGINS=http://localhost:5173</code></pre>
+<p>Ajouter <code>.env</code> dans <code>.gitignore</code>. Modifier Compose :</p>
+<pre><code>environment:
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}</code></pre>
+<p>Dans GitHub, créer les secrets dans <span class="kbd">Settings &gt; Secrets and variables &gt; Actions</span>.</p>
+<p><strong>Validation :</strong> Gitleaks ne doit plus trouver de secret nouveau. L'historique Git doit être contrôlé si un vrai secret a été commité.</p>
+</section>
+
+<section class="card">
+<h2>3. Correction V02 — Injection SQL</h2>
+<p>Solution JDBC paramétrée :</p>
+<pre><code>public List&lt;Product&gt; search(String q) {
+    String pattern = "%" + q.toLowerCase(Locale.ROOT) + "%";
+    return jdbcTemplate.query(
+        "select * from products where lower(name) like ? or lower(description) like ?",
+        productRowMapper(),
+        pattern,
+        pattern
+    );
+}</code></pre>
+<p>Test MockMvc recommandé :</p>
+<pre><code>@Test
+void shouldNotAlterSearchLogicWithSqlInjectionPayload() throws Exception {
+    mockMvc.perform(get("/api/products/search").param("q", "%') or '1'='1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$", hasSize(0)));
+}</code></pre>
+</section>
+
+<section class="card">
+<h2>4. Correction V03/V05/V06 — DTO, validation et exposition des données</h2>
+<p>Créer des contrats d'API séparés de l'entité JPA :</p>
+<pre><code>public record ProductResponse(
+    Long id,
+    String reference,
+    String name,
+    String description,
+    BigDecimal price,
+    Integer stock,
+    String category
+) {}</code></pre>
+<pre><code>public record ProductCreateRequest(
+    @NotBlank @Size(max = 40) String reference,
+    @NotBlank @Size(max = 120) String name,
+    @Size(max = 1000) String description,
+    @NotNull @DecimalMin("0.01") BigDecimal price,
+    @NotNull @Min(0) Integer stock,
+    @NotBlank @Size(max = 50) String category
+) {}</code></pre>
+<p>Ajouter une gestion d'erreur :</p>
+<pre><code>@RestControllerAdvice
+public class ApiExceptionHandler {
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity&lt;Map&lt;String, Object&gt;&gt; handleValidation(MethodArgumentNotValidException ex) {
+        List&lt;String&gt; errors = ex.getBindingResult().getFieldErrors().stream()
+            .map(e -&gt; e.getField() + ": " + e.getDefaultMessage())
+            .toList();
+        return ResponseEntity.badRequest().body(Map.of("errors", errors));
+    }
+}</code></pre>
+<p><strong>Validation :</strong> un produit avec prix négatif retourne HTTP 400 ; la réponse JSON ne contient jamais <code>internalNote</code>.</p>
+</section>
+
+<section class="card">
+<h2>5. Correction V03 — Authentification et autorisation</h2>
+<p>Configuration simplifiée pour le TP avec Basic Auth et BCrypt :</p>
+<pre><code>@Configuration
+@EnableMethodSecurity
+public class SecurityConfig {
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http.csrf(csrf -&gt; csrf.disable())
+            .cors(cors -&gt; cors.configurationSource(corsConfigurationSource()))
+            .authorizeHttpRequests(auth -&gt; auth
+                .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/products/**").authenticated()
+                .anyRequest().hasRole("ADMIN"))
+            .httpBasic(Customizer.withDefaults());
+        return http.build();
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+}</code></pre>
+<p>Supprimer l'utilisation de <code>X-ROLE</code>. L'autorisation doit être décidée côté serveur.</p>
+</section>
+
+<section class="card">
+<h2>6. Correction V04 — CORS</h2>
+<pre><code>@Value("${app.cors.allowed-origins}")
+private List&lt;String&gt; allowedOrigins;
+
+@Bean
+CorsConfigurationSource corsConfigurationSource() {
+    CorsConfiguration configuration = new CorsConfiguration();
+    configuration.setAllowedOrigins(allowedOrigins);
+    configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+    configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+    configuration.setAllowCredentials(true);
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/**", configuration);
+    return source;
+}</code></pre>
+<p>En production, ne jamais utiliser <code>*</code> avec cookies ou credentials.</p>
+</section>
+
+<section class="card">
+<h2>7. Correction V06 — Actuator, H2 et logs</h2>
+<p><code>application-prod.yml</code> :</p>
+<pre><code>spring:
+  h2:
+    console:
+      enabled: false
+  jpa:
+    show-sql: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+logging:
+  level:
+    org.springframework.security: INFO
+    org.hibernate.SQL: INFO</code></pre>
+<p>Conserver H2 Console uniquement en profil <code>dev</code> local.</p>
+</section>
+
+<section class="card">
+<h2>8. Correction V07 — XSS React</h2>
+<p>Remplacer :</p>
+<pre><code>&lt;div dangerouslySetInnerHTML={{ __html: p.description }} /&gt;</code></pre>
+<p>Par :</p>
+<pre><code>&lt;p className="description"&gt;{p.description}&lt;/p&gt;</code></pre>
+<p>Si l'application métier doit réellement supporter du HTML riche, ajouter une bibliothèque de sanitation explicitement configurée et testée.</p>
+</section>
+
+<section class="card">
+<h2>9. Correction V08 — Dépendance vulnérable</h2>
+<p>Supprimer <code>commons-collections:3.2.1</code> si elle n'est pas utilisée. Relancer :</p>
+<pre><code>cd backend
+mvn dependency:tree
+mvn org.owasp:dependency-check-maven:check</code></pre>
+<p>Documenter la décision dans <code>docs/security-assessment.md</code> : supprimée, remplacée, acceptée temporairement ou compensée.</p>
+</section>
+
+<section class="card">
+<h2>10. Correction V09 — Docker</h2>
+<p>Dockerfile backend durci :</p>
+<pre><code>FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
+COPY pom.xml .
+RUN mvn -q -DskipTests dependency:go-offline
+COPY src ./src
+RUN mvn -q -DskipTests package
+
+FROM eclipse-temurin:21-jre
+RUN addgroup --system app && adduser --system --ingroup app app
+WORKDIR /app
+COPY --from=build /workspace/target/productsec-backend-0.1.0-SNAPSHOT.jar app.jar
+RUN chown -R app:app /app
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --retries=5 CMD wget -qO- http://localhost:8080/actuator/health || exit 1
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]</code></pre>
+<p>Selon l'image utilisée, remplacer <code>wget</code> par une vérification disponible ou gérer le healthcheck dans Compose.</p>
+</section>
+
+<section class="card">
+<h2>11. Correction V10 — Pipeline GitHub Actions</h2>
+<p>Pipeline de fin de TP : les erreurs critiques doivent devenir bloquantes.</p>
+<pre><code>- name: Gitleaks secret scan
+  uses: gitleaks/gitleaks-action@v2
+
+- name: Trivy filesystem scan
+  uses: aquasecurity/trivy-action@master
+  with:
+    scan-type: fs
+    scan-ref: .
+    severity: HIGH,CRITICAL
+    exit-code: '1'
+    format: table</code></pre>
+<p>Pour Dependency-Check, conserver :</p>
+<pre><code>&lt;failBuildOnCVSS&gt;7&lt;/failBuildOnCVSS&gt;</code></pre>
+<p>Chaque groupe doit justifier les seuils choisis et les faux positifs éventuels.</p>
+</section>
+
+<section class="card">
+<h2>12. Définition de terminé</h2>
+<ul>
+<li>Aucun secret réel dans Git.</li>
+<li>Les endpoints sensibles nécessitent une authentification.</li>
+<li>Les actions d'écriture nécessitent un rôle adéquat.</li>
+<li>Aucune concaténation SQL avec entrée utilisateur.</li>
+<li>Les DTO empêchent l'exposition de données internes.</li>
+<li>Les profils dev/qualif/prod sont clairement séparés.</li>
+<li>Les scans CI produisent des rapports exploitables.</li>
+<li>Le pipeline échoue sur les critères critiques définis.</li>
+<li>Le rapport final relie chaque vulnérabilité à sa preuve et à son correctif.</li>
+</ul>
+</section>
+</main></body></html>

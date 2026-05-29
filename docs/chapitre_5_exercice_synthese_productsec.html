@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chapitre 5 - Exercice de synthèse ProductSec Lab</title><style>
+:root{--bg:#f6f8fb;--paper:#fff;--ink:#172033;--muted:#58647a;--accent:#0f5e9c;--accent2:#0f766e;--warn:#9a3412;--danger:#991b1b;--ok:#166534;--codebg:#0f172a;--codefg:#e5e7eb;}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;line-height:1.65} main{max-width:1180px;margin:0 auto;padding:32px 24px 80px}.hero{background:linear-gradient(135deg,#123456,#0f766e);color:white;padding:36px;border-radius:22px;margin-bottom:28px}.hero h1{margin:0;font-size:2.2rem}.hero p{max-width:980px}.card{background:var(--paper);border:1px solid #e5e9f2;border-radius:18px;padding:24px;margin:22px 0;box-shadow:0 10px 28px rgba(15,23,42,.06)}h2{color:#11365c;margin-top:0;border-bottom:2px solid #e7edf6;padding-bottom:.35rem}h3{color:#0f5e9c}h4{color:#0f766e}table{border-collapse:collapse;width:100%;margin:1rem 0;background:white}th,td{border:1px solid #dbe3ef;padding:.7rem;vertical-align:top}th{background:#eef5ff;text-align:left}.tag{display:inline-block;padding:.15rem .5rem;border-radius:999px;background:#e0f2fe;color:#075985;font-weight:700;font-size:.85rem}.danger{background:#fee2e2;color:#991b1b}.warn{background:#ffedd5;color:#9a3412}.ok{background:#dcfce7;color:#166534}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}.step{border-left:5px solid var(--accent);padding-left:1rem}.todo{border-left:5px solid var(--warn);padding-left:1rem}.check{border-left:5px solid var(--ok);padding-left:1rem}pre{background:var(--codebg);color:var(--codefg);padding:1rem;border-radius:14px;overflow:auto;border:1px solid #334155;line-height:1.45}code{font-family:Consolas,Monaco,ui-monospace,monospace;background:#eef2f7;color:#0f172a;border-radius:6px;padding:.1rem .35rem}pre code{background:transparent;color:var(--codefg);padding:0}.small{color:var(--muted);font-size:.95rem}.kbd{font-family:Consolas,monospace;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:6px;padding:.05rem .35rem;background:#f8fafc}.mermaid{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:1rem;overflow:auto}.callout{background:#f0f9ff;border-left:5px solid #0284c7;padding:1rem;border-radius:10px}.warning{background:#fff7ed;border-left:5px solid #ea580c;padding:1rem;border-radius:10px}.success{background:#f0fdf4;border-left:5px solid #16a34a;padding:1rem;border-radius:10px}
+</style></head><body><main>
+<section class="hero">
+<h1>Chapitre 5 — Cas pratique de synthèse DevSecOps</h1>
+<p>Application fil rouge <strong>ProductSec Lab</strong> : gestion de fiches produits avec Java Spring Boot, API REST sécurisée, React, PostgreSQL en qualification/production, H2 en développement, Docker Compose et GitHub Actions.</p>
+</section>
+
+<section class="card">
+<h2>1. Finalité du chapitre</h2>
+<p>Ce chapitre transforme les notions des chapitres précédents en un atelier complet. Les étudiants partent d'un projet volontairement vulnérable puis le font converger vers une application sécurisée, observable, testée et contrôlée par une chaîne CI/CD.</p>
+<div class="grid">
+<div class="check"><h3>Compétence visée</h3><p>Identifier, prioriser et corriger des vulnérabilités dans une application métier complète.</p></div>
+<div class="check"><h3>Produit final attendu</h3><p>Application Spring Boot + React sécurisée, conteneurisée, avec pipeline GitHub Actions et rapports de sécurité.</p></div>
+<div class="check"><h3>Mode de travail</h3><p>Travail en binôme ou trinôme, commits Git réguliers, revue de code et justification des choix de sécurité.</p></div>
+</div>
+</section>
+
+<section class="card">
+<h2>2. Architecture cible</h2>
+<div class="mermaid">
+<pre><code>flowchart LR
+    Dev[Développeur IntelliJ + Git] --> Repo[GitHub Repository]
+    Repo --> CI[GitHub Actions]
+    CI --> Build[Maven + npm build]
+    CI --> Tests[JUnit + tests frontend]
+    CI --> Security[Dependency-Check + Gitleaks + Trivy + ZAP]
+    User[Utilisateur React] --> Front[Frontend React / Nginx]
+    Front --> API[API REST Spring Boot]
+    API --> DevDb[(H2 en dev)]
+    API --> Pg[(PostgreSQL qualif/prod)]
+</code></pre>
+</div>
+<p>L'application est volontairement simple fonctionnellement afin que l'effort porte sur la sécurité. Le domaine métier gère des fiches produits : référence, nom, description, prix, stock, catégorie, note interne et propriétaire.</p>
+</section>
+
+<section class="card">
+<h2>3. Périmètre fonctionnel</h2>
+<table>
+<tr><th>Fonction</th><th>Endpoint/API</th><th>Risque initial</th><th>Correction attendue</th></tr>
+<tr><td>Lister les produits</td><td><code>GET /api/products</code></td><td>Données internes exposées</td><td>DTO de sortie sans champ sensible</td></tr>
+<tr><td>Consulter un produit</td><td><code>GET /api/products/{id}</code></td><td>Accès public</td><td>Authentification + contrôle d'accès</td></tr>
+<tr><td>Rechercher</td><td><code>GET /api/products/search?q=...</code></td><td>Injection SQL</td><td>Requête paramétrée ou repository Spring Data</td></tr>
+<tr><td>Créer/modifier</td><td><code>POST/PUT /api/products</code></td><td>Validation absente</td><td>DTO d'entrée + Bean Validation + tests</td></tr>
+<tr><td>Supprimer</td><td><code>DELETE /api/products/{id}</code></td><td>Autorisation par header client</td><td>Autorisation serveur par rôle</td></tr>
+</table>
+</section>
+
+<section class="card">
+<h2>4. Vulnérabilités volontairement présentes</h2>
+<table>
+<tr><th>ID</th><th>Famille</th><th>Sévérité pédagogique</th><th>Indice dans le projet</th><th>Attendu de correction</th></tr>
+<tr><td>V01</td><td>Secrets en clair</td><td><span class="tag danger">Critique</span></td><td><code>application.yml</code>, <code>compose.qualif.yml</code></td><td>Variables d'environnement, GitHub Secrets, fichiers <code>.env.example</code> sans valeur sensible</td></tr>
+<tr><td>V02</td><td>Injection SQL</td><td><span class="tag danger">Critique</span></td><td><code>ProductSearchService</code></td><td>Paramètres JDBC ou méthode repository</td></tr>
+<tr><td>V03</td><td>Contrôle d'accès insuffisant</td><td><span class="tag danger">Élevée</span></td><td><code>SecurityConfig</code>, <code>ProductController.delete</code></td><td>Spring Security, rôles, annotations <code>@PreAuthorize</code></td></tr>
+<tr><td>V04</td><td>CORS permissif</td><td><span class="tag warn">Moyenne/élevée</span></td><td><code>allowedOriginPatterns("*")</code></td><td>Origines autorisées par profil</td></tr>
+<tr><td>V05</td><td>Validation absente</td><td><span class="tag warn">Moyenne</span></td><td>Entité JPA utilisée comme API contract</td><td>DTO d'entrée, contraintes, gestion d'erreur</td></tr>
+<tr><td>V06</td><td>Exposition d'informations</td><td><span class="tag warn">Moyenne</span></td><td><code>internalNote</code>, logs SQL, Actuator complet</td><td>DTO, logs réduits, Actuator limité</td></tr>
+<tr><td>V07</td><td>XSS côté React</td><td><span class="tag warn">Moyenne</span></td><td><code>dangerouslySetInnerHTML</code></td><td>Rendu texte, encodage, sanitation si HTML métier requis</td></tr>
+<tr><td>V08</td><td>Dépendance vulnérable</td><td><span class="tag warn">Moyenne/élevée</span></td><td><code>commons-collections:3.2.1</code></td><td>Suppression ou mise à jour après analyse d'usage</td></tr>
+<tr><td>V09</td><td>Conteneur perfectible</td><td><span class="tag warn">Moyenne</span></td><td>Runtime JDK, utilisateur root</td><td>JRE, user non-root, image minimale, healthcheck</td></tr>
+<tr><td>V10</td><td>Pipeline permissif</td><td><span class="tag warn">Moyenne</span></td><td><code>continue-on-error</code> sur scans</td><td>Qualité gate progressive puis bloquante</td></tr>
+</table>
+</section>
+
+<section class="card">
+<h2>5. Préparation du poste étudiant</h2>
+<h3>Logiciels</h3>
+<ul>
+<li>IntelliJ IDEA Community ou Ultimate.</li>
+<li>JDK 21 configuré dans <span class="kbd">File &gt; Project Structure</span>.</li>
+<li>Maven 3.9 ou Maven embarqué IntelliJ.</li>
+<li>Node.js 22 LTS ou supérieur.</li>
+<li>Docker Desktop avec Compose v2.</li>
+<li>Git et compte GitHub.</li>
+</ul>
+<h3>Plugins IntelliJ conseillés</h3>
+<table>
+<tr><th>Plugin</th><th>Utilité</th><th>Usage dans le TP</th></tr>
+<tr><td>SonarQube for IDE</td><td>Détection locale de bugs, vulnérabilités et code smells</td><td>Analyser les classes Java et corriger progressivement</td></tr>
+<tr><td>CheckStyle-IDEA</td><td>Contrôle de conventions Java</td><td>Préparer une discipline de code maintenable</td></tr>
+<tr><td>Docker</td><td>Lecture et exécution des Dockerfile/Compose</td><td>Lancer la stack qualif depuis l'IDE</td></tr>
+<tr><td>EnvFile</td><td>Chargement de fichiers d'environnement</td><td>Tester les secrets hors Git</td></tr>
+<tr><td>GitToolBox</td><td>Amélioration du workflow Git</td><td>Visualiser branches, auteurs et historique</td></tr>
+<tr><td>OWASP Dependency-Check</td><td>Aide à l'analyse des dépendances</td><td>Identifier les dépendances à risque</td></tr>
+</table>
+</section>
+
+<section class="card">
+<h2>6. Progression pédagogique recommandée</h2>
+<table>
+<tr><th>Séance</th><th>Objectif</th><th>Livrable Git</th><th>Critère de réussite</th></tr>
+<tr><td>1</td><td>Importer, exécuter et comprendre l'application</td><td><code>feature/import-lab</code></td><td>Backend, frontend et Docker Compose fonctionnent</td></tr>
+<tr><td>2</td><td>Réaliser l'inventaire des vulnérabilités</td><td><code>feature/security-assessment</code></td><td>Tableau V01-V10 complété avec preuves</td></tr>
+<tr><td>3</td><td>Corriger validation, DTO, exposition de données et SQLi</td><td><code>fix/api-hardening</code></td><td>Tests API passent, injection neutralisée</td></tr>
+<tr><td>4</td><td>Corriger authentification, rôles, CORS et secrets</td><td><code>fix/security-config</code></td><td>Accès non autorisés refusés</td></tr>
+<tr><td>5</td><td>Durcir Docker, profils, Actuator et CI</td><td><code>fix/devsecops-pipeline</code></td><td>Pipeline GitHub Actions produit les rapports et échoue sur criticité définie</td></tr>
+<tr><td>6</td><td>Restituer</td><td><code>main</code> + rapport</td><td>Démonstration, preuves, décisions et limites</td></tr>
+</table>
+</section>
+
+<section class="card">
+<h2>7. Exercices détaillés</h2>
+
+<div class="step">
+<h3>Exercice 1 — Importer le projet dans IntelliJ et initialiser Git</h3>
+<ol>
+<li>Décompresser le projet <code>productsec-lab.zip</code>.</li>
+<li>Ouvrir le dossier racine dans IntelliJ.</li>
+<li>Vérifier que le module <code>backend</code> est reconnu comme projet Maven.</li>
+<li>Ouvrir un terminal IntelliJ et exécuter :<pre><code>cd backend
+mvn test
+mvn spring-boot:run</code></pre></li>
+<li>Ouvrir un second terminal :<pre><code>cd frontend
+npm install
+npm run dev</code></pre></li>
+<li>Initialiser Git :<pre><code>git init
+git add .
+git commit -m "Initial vulnerable ProductSec lab"</code></pre></li>
+</ol>
+<p><strong>Attendu :</strong> l'application est accessible, l'API retourne des produits et le premier commit contient l'état vulnérable.</p>
+</div>
+
+<div class="step">
+<h3>Exercice 2 — Établir la cartographie des vulnérabilités</h3>
+<p>Créer un fichier <code>docs/security-assessment.md</code> avec le tableau suivant :</p>
+<pre><code>| ID | Preuve | Impact | Sévérité | Correction proposée | Test de non-régression |
+|----|--------|--------|----------|---------------------|-------------------------|</code></pre>
+<p>Pour chaque vulnérabilité V01 à V10, fournir une preuve : fichier, ligne, requête HTTP, capture de rapport ou comportement observé.</p>
+<p>Exemples de preuves :</p>
+<ul>
+<li><code>curl http://localhost:8080/actuator/env</code> expose trop d'informations.</li>
+<li><code>GET /api/products/search?q=%25')%20or%20'1'%3D'1</code> démontre une requête SQL manipulable.</li>
+<li>Le bouton supprimer fonctionne si le navigateur envoie <code>X-ROLE: ADMIN</code>.</li>
+</ul>
+</div>
+
+<div class="step">
+<h3>Exercice 3 — Installer et utiliser les outils de sécurité localement</h3>
+<h4>Dependency-Check</h4>
+<pre><code>cd backend
+mvn org.owasp:dependency-check-maven:check</code></pre>
+<p>Analyser <code>target/dependency-check-report.html</code>. Identifier la dépendance vulnérable et décider si elle est utilisée.</p>
+<h4>Gitleaks</h4>
+<pre><code>docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source=/repo --no-git</code></pre>
+<p>Identifier les secrets factices en clair et proposer une externalisation.</p>
+<h4>Trivy</h4>
+<pre><code>docker run --rm -v "$PWD:/project" aquasec/trivy:latest fs /project
+docker run --rm -v "$PWD:/project" aquasec/trivy:latest config /project</code></pre>
+<p>Comparer les résultats sur les fichiers, Dockerfile et Compose.</p>
+<h4>ZAP Baseline</h4>
+<pre><code>docker compose -f compose.yml -f compose.qualif.yml up --build -d
+docker run --rm --network host ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://localhost:8080 -r zap-report.html</code></pre>
+<p>Observer les alertes passives : headers, CORS, informations exposées.</p>
+</div>
+
+<div class="step">
+<h3>Exercice 4 — Corriger validation, DTO et exposition de données</h3>
+<p>Créer des DTO distincts :</p>
+<pre><code>public record ProductCreateRequest(
+    @NotBlank @Size(max = 40) String reference,
+    @NotBlank @Size(max = 120) String name,
+    @Size(max = 1000) String description,
+    @NotNull @DecimalMin("0.01") BigDecimal price,
+    @NotNull @Min(0) Integer stock,
+    @NotBlank String category
+) {}</code></pre>
+<p>Créer un DTO de sortie sans <code>internalNote</code>. Ajouter <code>@Valid</code> dans le contrôleur et un <code>@ControllerAdvice</code> pour les erreurs de validation.</p>
+<p><strong>Tests attendus :</strong> prix négatif refusé, nom vide refusé, <code>internalNote</code> absent des réponses JSON.</p>
+</div>
+
+<div class="step">
+<h3>Exercice 5 — Corriger l'injection SQL</h3>
+<p>Remplacer la concaténation SQL par une requête paramétrée :</p>
+<pre><code>String pattern = "%" + q.toLowerCase(Locale.ROOT) + "%";
+return jdbcTemplate.query(
+    "select * from products where lower(name) like ? or lower(description) like ?",
+    rowMapper,
+    pattern,
+    pattern
+);</code></pre>
+<p>Alternative : créer une méthode Spring Data <code>findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase</code>.</p>
+<p><strong>Test attendu :</strong> une charge utile de type <code>%') or '1'='1</code> ne doit pas modifier la logique de recherche.</p>
+</div>
+
+<div class="step">
+<h3>Exercice 6 — Mettre en place une sécurité REST robuste</h3>
+<ol>
+<li>Remplacer <code>permitAll()</code> par une configuration par endpoints.</li>
+<li>Activer l'authentification HTTP Basic pour le TP ou JWT en extension.</li>
+<li>Supprimer l'autorisation par header <code>X-ROLE</code>.</li>
+<li>Ajouter <code>@EnableMethodSecurity</code> et <code>@PreAuthorize("hasRole('ADMIN')")</code> sur la suppression.</li>
+<li>Stocker les mots de passe avec BCrypt.</li>
+</ol>
+<pre><code>@DeleteMapping("/{id}")
+@PreAuthorize("hasRole('ADMIN')")
+@ResponseStatus(HttpStatus.NO_CONTENT)
+public void delete(@PathVariable Long id) {
+    repository.deleteById(id);
+}</code></pre>
+</div>
+
+<div class="step">
+<h3>Exercice 7 — Corriger CORS, secrets, profils et Actuator</h3>
+<ul>
+<li>Créer <code>.env.example</code> sans valeur sensible réelle.</li>
+<li>Remplacer les mots de passe Compose par des variables.</li>
+<li>Limiter CORS à <code>http://localhost:5173</code> en dev et au domaine réel en prod.</li>
+<li>Désactiver H2 Console hors dev.</li>
+<li>Limiter Actuator à <code>health</code> et <code>info</code>, avec détails masqués.</li>
+</ul>
+<pre><code>management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never</code></pre>
+</div>
+
+<div class="step">
+<h3>Exercice 8 — Sécuriser React</h3>
+<ul>
+<li>Supprimer <code>dangerouslySetInnerHTML</code>.</li>
+<li>Rendre les descriptions comme texte.</li>
+<li>Ajouter une gestion d'erreurs HTTP.</li>
+<li>Ne plus stocker un rôle modifiable dans <code>localStorage</code>.</li>
+<li>Prévoir un affichage conditionnel selon l'utilisateur authentifié.</li>
+</ul>
+</div>
+
+<div class="step">
+<h3>Exercice 9 — Durcir Docker et Docker Compose</h3>
+<ul>
+<li>Utiliser une image runtime JRE plutôt que JDK.</li>
+<li>Créer un utilisateur non-root.</li>
+<li>Ajouter un <code>HEALTHCHECK</code> applicatif.</li>
+<li>Ne pas stocker les mots de passe dans <code>compose.qualif.yml</code>.</li>
+<li>Ajouter des limites de ressources si nécessaire.</li>
+</ul>
+<pre><code>RUN addgroup --system app && adduser --system --ingroup app app
+USER app</code></pre>
+</div>
+
+<div class="step">
+<h3>Exercice 10 — Rendre le pipeline CI/CD progressif puis bloquant</h3>
+<p>Dans un premier temps, les scans peuvent être en <code>continue-on-error</code> pour apprendre à lire les rapports. Ensuite, fixer une politique :</p>
+<table>
+<tr><th>Contrôle</th><th>Phase apprentissage</th><th>Phase qualité gate</th></tr>
+<tr><td>Tests Maven/npm</td><td>Bloquant</td><td>Bloquant</td></tr>
+<tr><td>Dependency-Check</td><td>Non bloquant</td><td>Bloquant CVSS ≥ 7</td></tr>
+<tr><td>Gitleaks</td><td>Non bloquant</td><td>Bloquant</td></tr>
+<tr><td>Trivy</td><td>Non bloquant</td><td>Bloquant HIGH/CRITICAL</td></tr>
+<tr><td>ZAP baseline</td><td>Non bloquant</td><td>Bloquant selon règles validées</td></tr>
+</table>
+</div>
+</section>
+
+<section class="card">
+<h2>8. Critères d'évaluation</h2>
+<table>
+<tr><th>Critère</th><th>Points</th><th>Indicateurs</th></tr>
+<tr><td>Compréhension des vulnérabilités</td><td>20</td><td>Preuves, impacts, sévérité, priorisation</td></tr>
+<tr><td>Corrections backend</td><td>25</td><td>Validation, DTO, SQLi, sécurité REST, Actuator</td></tr>
+<tr><td>Corrections frontend</td><td>10</td><td>XSS, gestion erreurs, rôles non contrôlés côté client</td></tr>
+<tr><td>Docker/profils</td><td>15</td><td>PostgreSQL qualif/prod, H2 dev, secrets externalisés, non-root</td></tr>
+<tr><td>CI/CD DevSecOps</td><td>20</td><td>Rapports, seuils, artefacts, qualité gate</td></tr>
+<tr><td>Restitution</td><td>10</td><td>Clarté, démonstration, limites, argumentation</td></tr>
+</table>
+</section>
+</main></body></html>
